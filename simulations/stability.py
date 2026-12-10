@@ -5,7 +5,7 @@ import numpy as np
 import seaborn as sns
 from hierarchical_clustering_invariant import *
 from palmerpenguins import load_penguins
-
+from sklearn.preprocessing import StandardScaler
 def clusters_to_labels(clusters, n_samples):
     labels = np.empty(n_samples, dtype=int)
     for cid, cluster in enumerate(clusters):
@@ -56,7 +56,8 @@ if __name__ == '__main__':
         penguins_raw["year"].between(2007, 2008))]
     labels = penguins["species"]
     X = penguins[["flipper_length_mm", "bill_length_mm"]].to_numpy()
-    result = compute_stability(X, 2, linkage="complete", tau=0.1, n_runs=500, random_state=0)
+    X = StandardScaler().fit_transform(X)
+    result = compute_stability(X, 2, linkage="complete", tau=0.05, n_runs=500, random_state=0)
     coor = result["cooccurrence"]
     mean_coor = result["mean_cooccurrence_per_sample"]
     outdir = "../results/raw/penguins"

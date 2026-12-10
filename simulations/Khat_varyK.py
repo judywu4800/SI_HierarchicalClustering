@@ -188,8 +188,8 @@ if __name__ == "__main__":
     out = pd.DataFrame([[args.K, args.trial, K_hat_F, K_hat_gap]],
                        columns=["K_true", "trial", "K_hat_F", "K_hat_gap"])
 
-    os.makedirs(f"results/raw/fig11", exist_ok=True)
-    out.to_csv(f"results/raw/fig11/K{args.K}_trial{args.trial}.csv",
+    os.makedirs(f"results/raw/fig12", exist_ok=True)
+    out.to_csv(f"results/raw/fig12/K{args.K}_trial{args.trial}.csv",
                index=False)
 
     p_values = np.asarray(p_values, dtype=float)
@@ -200,8 +200,8 @@ if __name__ == "__main__":
     })
     df["reject"] = df["pval"] < df["alpha"]
 
-    os.makedirs(f"results/raw/fig11/pvals", exist_ok=True)
-    df.to_csv(f"results/raw/fig11/pvals/K{args.K}_trial{args.trial}.csv",)
+    os.makedirs(f"results/raw/fig12/pvals", exist_ok=True)
+    df.to_csv(f"results/raw/fig12/pvals/K{args.K}_trial{args.trial}.csv",)
 
 
 

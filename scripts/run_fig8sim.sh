@@ -36,6 +36,6 @@ mkdir -p results
 export PYTHONPATH=$PWD/src:$PYTHONPATH
 
 # ==== Run experiment for this K ====
-python simulations/fig10_simulations.py --K $K --num_trials 2000
+python simulations/fig11_simulations.py --K $K --num_trials 2000
 
 echo "Done for K=$K at $(date)"

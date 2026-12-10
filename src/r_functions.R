@@ -2,6 +2,7 @@
 library(fastcluster)
 library(clusterpval)
 library(parallel)
+library(mclust)
 
 
 fun_ss_hat_all = function(X) {
@@ -74,6 +75,28 @@ get_pval <- function(X,K, k1,k2, linkage, method = "euclidean"){
     else { pval <- test_hier_clusters_exact(X, link=linkage, K=K, k1=k1, k2=k2, hcl=hcl)$pval}
 
     return(pval)
+}
+get_pval_ari <- function(X, true_labels,K, k1,k2, linkage, method = "euclidean"){
+    hcl <- hclust(dist(X, method="euclidean")^2, method=linkage)
+    hcl_at_K <- cutree(hcl, K)
+    ari <- mclust::adjustedRandIndex(true_labels, hcl_at_K)
+    if(linkage == "complete") {pval <- test_complete_hier_clusters_approx(X, K=K, k1=k1, k2=k2, ndraws=10000, hcl=hcl)$pval
+               }
+    else { pval <- test_hier_clusters_exact(X, link=linkage, K=K, k1=k1, k2=k2, hcl=hcl)$pval}
+    selected <- hcl_at_K %in% c(k1, k2)
+
+    local_true_labels <- true_labels[selected]
+    local_cluster_labels <- hcl_at_K[selected]
+    local_ari <- mclust::adjustedRandIndex(
+        local_true_labels,
+        local_cluster_labels
+    )
+    return(list(
+        pval = pval,
+        overall_ari = ari,
+        local_ari = local_ari,
+        cluster_labels = hcl_at_K
+    ))
 }
 
 get_gao_pval <- function(X,K, linkage, method = "euclidean", seed = NULL){
@@ -310,12 +333,120 @@ get_gao_pval_es <- function(X, true_means, sigma, K, linkage, seed=NULL){
     c2_idx <- which(hcl_at_K == k2)
     effect <- compute_effect_size(true_means, c1_idx, c2_idx, sigma, linkage = linkage)
 
-    if(linkage == "complete") {pval <- test_complete_hier_clusters_approx(X, K=3, k1=1, k2=2, ndraws=10000, hcl=hcl)$pval
+    if(linkage == "complete") {pval <- test_complete_hier_clusters_approx(X, K=K, k1=k1, k2=k2, ndraws=10000, hcl=hcl)$pval
                }
-    else { pval <- test_hier_clusters_exact(X, link=linkage, K=3, k1=1, k2=2, hcl=hcl)$pval}
+    else { pval <- test_hier_clusters_exact(X, link=linkage, K=K, k1=k1, k2=k2, hcl=hcl)$pval}
 
     return(c(pval,effect,size10))
 }
+
+get_gao_pval_cond_es <- function(X,true_labels, true_means, sigma, K, linkage, seed=NULL){
+    if (!missing(seed) && !is.null(seed)) set.seed(seed)
+    hcl <- hclust(dist(X, method="euclidean")^2, method=linkage)
+    n_each <- as.integer(nrow(X) / K)
+    #k1 <- 1
+    #k2 <- 2
+
+
+    hcl_at_K <- cutree(hcl,K)
+    k1 <- unname(hcl_at_K[1])
+    k2 <- unname(hcl_at_K[n_each + 1])
+    ari <- mclust::adjustedRandIndex(true_labels, hcl_at_K)
+    crosstab <- table(true_labels, hcl_at_K)
+
+    recovered <- as.integer(
+    all(dim(crosstab) == c(K, K)) &&
+    sum(crosstab != 0) == K)
+
+    n1 <- sum(hcl_at_K == k1)
+    n2 <- sum(hcl_at_K == k2)
+    size10 <- as.integer(min(n1, n2) >= 10)
+
+    c1_idx <- which(hcl_at_K == k1)
+    c2_idx <- which(hcl_at_K == k2)
+    effect <- compute_effect_size(true_means, c1_idx, c2_idx, sigma, linkage = linkage)
+
+    if (!recovered) {
+    return(c(NA_real_,effect,size10, recovered,ari,NA_real_))
+  }
+
+    pvalue_start <- proc.time()[["elapsed"]]
+    if(linkage == "complete") {pval <- test_complete_hier_clusters_approx(X, K=K, k1=k1, k2=k2, ndraws=10000, hcl=hcl)$pval
+               }
+    else { pval <- test_hier_clusters_exact(X, link=linkage, K=K, k1=k1, k2=k2, hcl=hcl)$pval}
+    pvalue_time <- proc.time()[["elapsed"]] - pvalue_start
+
+    return(c(pval,effect,size10, recovered,ari,pvalue_time))
+}
+
+get_gao_pval_cond_es_ari <- function(X,true_labels, true_means, sigma, K, linkage, ari_threshold=0.8, seed=NULL){
+    if (!missing(seed) && !is.null(seed)) set.seed(seed)
+    hcl <- hclust(dist(X, method="euclidean")^2, method=linkage)
+    n_each <- as.integer(nrow(X) / K)
+    k1 <- 1
+    k2 <- 2
+
+
+    hcl_at_K <- cutree(hcl,K)
+    #k1 <- unname(hcl_at_K[1])
+    #k2 <- unname(hcl_at_K[n_each + 1])
+    ari <- mclust::adjustedRandIndex(true_labels, hcl_at_K)
+    ari_selected <- ari>= ari_threshold
+    crosstab <- table(true_labels, hcl_at_K)
+
+    if (K == 3) {
+      target_labels <- sort(unique(true_labels))[1:2]
+      estimated_labels <- sort(unique(hcl_at_K))
+      best_overlap <- -1
+
+      for (candidate1 in estimated_labels) {
+        overlap1 <- sum(
+          true_labels[hcl_at_K == candidate1] == target_labels[1]
+        )
+
+        for (candidate2 in estimated_labels) {
+          if (candidate1 == candidate2) next
+
+          overlap2 <- sum(
+            true_labels[hcl_at_K == candidate2] == target_labels[2]
+          )
+          total_overlap <- overlap1 + overlap2
+
+          if (total_overlap > best_overlap) {
+            best_overlap <- total_overlap
+            k1 <- candidate1
+            k2 <- candidate2
+          }
+        }
+      }
+    }
+
+    recovered <- as.integer(
+    all(dim(crosstab) == c(K, K)) &&
+    sum(crosstab != 0) == K)
+
+    n1 <- sum(hcl_at_K == k1)
+    n2 <- sum(hcl_at_K == k2)
+    size10 <- as.integer(min(n1, n2) >= 10)
+
+    c1_idx <- which(hcl_at_K == k1)
+    c2_idx <- which(hcl_at_K == k2)
+    effect <- compute_effect_size(true_means, c1_idx, c2_idx, sigma, linkage = linkage)
+
+    if (!ari_selected) {
+    return(c(NA_real_,effect,size10, recovered,ari, ari_selected,NA_real_))
+  }
+
+    pvalue_start <- proc.time()[["elapsed"]]
+    if(linkage == "complete") {pval <- test_complete_hier_clusters_approx(X, K=K, k1=k1, k2=k2, ndraws=10000, hcl=hcl)$pval
+               }
+    else { pval <- test_hier_clusters_exact(X, link=linkage, K=K, k1=k1, k2=k2, hcl=hcl)$pval}
+    pvalue_time <- proc.time()[["elapsed"]] - pvalue_start
+
+    return(c(pval,effect,size10, recovered,ari, ari_selected,pvalue_time))
+}
+
+
 get_gao_pval_es_clustered <- function(X, true_means,sigma,K, linkage, seed=NULL){
     if (!missing(seed) && !is.null(seed)) set.seed(seed)
     hcl <- hclust(dist(X, method="euclidean")^2, method=linkage)
@@ -586,15 +717,22 @@ fun_pval_sig_unknown = function(X, cl, S) {
   return(pval)
 }
 
-fun_proposed_exact = function(X) {
+fun_proposed_exact = function(X, linkage = c("average", "single")) {
   # input(s):
   # - X: data matrix of dimensions n by q
+  # - linkage: linkage with an exactly computable Gao et al. selection set
   # output(s):
   # - p-value
-  hc = hclust(dist(X) ** 2, method = "average")
+  linkage = match.arg(linkage)
+  squared_dist = dist(X) ** 2
+  hc = hclust(squared_dist, method = linkage)
   cl = cutree(hc, 2)
   K = 2; k1 = 1; k2 = 2
-  S = clusterpval:::compute_S_average(X, hc, K, k1, k2, dist(X) ** 2)
+  S = if (linkage == "average") {
+    clusterpval:::compute_S_average(X, hc, K, k1, k2, squared_dist)
+  } else {
+    clusterpval:::compute_S_single(X, hc, K, k1, k2, squared_dist)
+  }
   pval = fun_pval_sig_unknown(X, cl, S)
   return(pval)
 }
@@ -639,6 +777,9 @@ fun_proposed_approx = function(X, K, k1, k2, ndraws, alpha, method) {
   n1 = sum(cl == k1)
   n2 = sum(cl == k2)
   m = n1 + n2
+  if (m <= 2) {
+  return(c(NA_real_, NA_real_, cl))
+}
   P0 = fun_P0(cl, k1, k2)
   P1 = fun_P1(cl, k1, k2)
   P2 = fun_P2(cl, k1, k2)
@@ -695,6 +836,29 @@ get_barber_pval_pair <- function(X, K, k1, k2, linkage = "complete"){
   return(pval)
 }
 
+get_barber_pval_ari <- function(X, true_labels, K, k1, k2, linkage = "complete"){
+  hcl <- hclust(dist(X)^2, method = linkage)
+  hcl_at_K <- cutree(hcl, K)
+  ari <- mclust::adjustedRandIndex(true_labels, hcl_at_K)
+  pval <- fun_proposed_approx(X, K, k1, k2, ndraws=8000, alpha=0.05, method= linkage)[1]
+  selected <- hcl_at_K %in% c(k1, k2)
+
+  local_true_labels <- true_labels[selected]
+  local_cluster_labels <- hcl_at_K[selected]
+  local_ari <- mclust::adjustedRandIndex(
+        local_true_labels,
+        local_cluster_labels
+    )
+
+
+  return(list(
+        pval = pval,
+        overall_ari = ari,
+        local_ari = local_ari,
+        cluster_labels = hcl_at_K
+    ))
+}
+
 get_barber_pval <- function(X, K, linkage = "complete", seed = NULL){
   if (!missing(seed) && !is.null(seed)) set.seed(seed)
   hcl <- hclust(dist(X)^2, method = linkage)
@@ -702,6 +866,67 @@ get_barber_pval <- function(X, K, linkage = "complete", seed = NULL){
   pval <- fun_proposed_approx(X, K, 1, 2, ndraws=8000, alpha=0.05, method= linkage)[1]
   return(pval)
 }
+
+get_barber_pval_all_nodes <- function(X, linkage = "complete",
+                                      ndraws = 8000, alpha = 0.05) {
+  hcl <- hclust(dist(X)^2, method = linkage)
+  n <- nrow(X)
+
+  clusters <- vector("list", n - 1)
+  results <- list()
+
+  t0 <- proc.time()[["elapsed"]]
+  for (i in seq_len(n - 1)) {
+    left <- hcl$merge[i, 1]
+    right <- hcl$merge[i, 2]
+
+    cluster_left <- if (left < 0) -left else clusters[[left]]
+    cluster_right <- if (right < 0) -right else clusters[[right]]
+
+    clusters[[i]] <- c(cluster_left, cluster_right)
+
+    K_node <- n - i + 1
+    hcl_at_K <- cutree(hcl, K_node)
+
+    k1_label <- unique(hcl_at_K[cluster_left])
+    k2_label <- unique(hcl_at_K[cluster_right])
+
+    if (length(k1_label) != 1 || length(k2_label) != 1) {
+      stop("At node ", i, ": child cluster does not correspond to one cutree label.")
+    }
+
+
+    pval <- fun_proposed_approx(
+      X,
+      K = K_node,
+      k1 = k1_label,
+      k2 = k2_label,
+      ndraws = ndraws,
+      alpha = alpha,
+      method = linkage
+    )[1]
+
+
+    results[[i]] <- data.frame(
+      node = i,
+      K = K_node,
+      height = hcl$height[i],
+      size_left = length(cluster_left),
+      size_right = length(cluster_right),
+      k1 = k1_label,
+      k2 = k2_label,
+      pval = pval
+    )
+
+  }
+  pval_runtime <-(proc.time()[["elapsed"]] - t0)
+
+  return(list(
+    results = do.call(rbind, results),
+    pval_runtime = pval_runtime
+    ))
+}
+
 
 check_barber_uniformity_R <- function(
   n = 30, p = 10, sigma = 1, K = 2,
@@ -788,63 +1013,118 @@ get_barber_pval_es <- function(X,true_means,sigma, K, linkage = "complete", seed
   c1_idx <- which(hcl_at_K == k1)
   c2_idx <- which(hcl_at_K == k2)
   effect <- compute_effect_size(true_means, c1_idx, c2_idx, sigma, linkage = linkage)
-  if (K==2){ pval <- fun_proposed_exact(X)}
-  else {pval <- fun_proposed_approx(X, K, 1, 2, ndraws=8000, alpha=0.05, method= linkage)[1]}
+  if (K==2 && linkage %in% c("average", "single")){ pval <- fun_proposed_exact(X, linkage)}
+  else {pval <- fun_proposed_approx(X, K, k1, k2, ndraws=8000, alpha=0.05, method= linkage)[1]}
   return(c(pval,effect,size10))
 }
 
-get_pval_if_recovered_barber <- function(X, clusters_true, linkage = "complete", K=3){
+get_barber_pval_cond_es <- function(X, true_labels,true_means,sigma, K, linkage = "complete", seed=NULL){
+  if (!missing(seed) && !is.null(seed)) set.seed(seed)
   hcl <- hclust(dist(X)^2, method = linkage)
-  hcl_at_K <- cutree(hcl, K)
-  #pair <- sample(1:K, 2)
-  #k1 <- pair[1]
-  #k2 <- pair[2]
+  n_each <- as.integer(nrow(X)/K)
+  #k1 <- 1
+  #k2 <- 2
 
-  #crosstab <- table(hcl_at_K, clusters_true)
-  #recovered <- (sum(crosstab != 0) == K)
-  ind_pair <- c(which(hcl_at_K == 1), which(hcl_at_K == 2))
-  non_alternative <- (length(unique(clusters_true[ind_pair])) == 1)
-  if (non_alternative) {
-    pval <- (100)
+  hcl_at_K <- cutree(hcl, K)
+  k1 <- unname(hcl_at_K[1])
+  k2 <- unname(hcl_at_K[n_each + 1])
+  ari <- mclust::adjustedRandIndex(true_labels, hcl_at_K)
+  crosstab <- table(true_labels, hcl_at_K)
+   recovered <- (
+  all(dim(crosstab) == c(K, K)) &&
+    sum(crosstab != 0) == K
+)
+
+  n1 <- sum(hcl_at_K == k1)
+  n2 <- sum(hcl_at_K == k2)
+  size10 <- as.integer(min(n1, n2) >= 10)
+
+  sigma_hat <- fun_ss_hat_all(X)
+  c1_idx <- which(hcl_at_K == k1)
+  c2_idx <- which(hcl_at_K == k2)
+
+  effect <- compute_effect_size(true_means, c1_idx, c2_idx, sigma, linkage = linkage)
+
+  if (!recovered) {
+    return(c(NA_real_,effect,size10,recovered,ari,NA_real_
+    ))
   }
-  else{pval <- fun_proposed_approx(X, K, 1, 2, ndraws=8000, alpha=0.05, method= linkage)[1]}
 
-  return(pval)
+  pvalue_start <- proc.time()[["elapsed"]]
+  if (K==2 && linkage %in% c("average", "single")){ pval <- fun_proposed_exact(X, linkage)}
+  else {pval <- fun_proposed_approx(X, K, k1, k2, ndraws=8000, alpha=0.05, method= linkage)[1]}
+  pvalue_time <- proc.time()[["elapsed"]] - pvalue_start
+  return(c(pval,effect,size10, recovered,ari,pvalue_time))
 }
 
-get_prop_if_recovered_barber <- function(X, clusters_true, alpha, linkage = "complete", K=3){
-  X <- as.matrix(X)
-  storage.mode(X) <- "double"
-  recovered <- 0
+get_barber_pval_cond_es_ari <- function(X, true_labels,true_means,sigma, K, ari_threshold=0.8, linkage = "complete", seed=NULL){
+  if (!missing(seed) && !is.null(seed)) set.seed(seed)
   hcl <- hclust(dist(X)^2, method = linkage)
+  n_each <- as.integer(nrow(X)/K)
+  k1 <- 1
+  k2 <- 2
+
   hcl_at_K <- cutree(hcl, K)
-  n <- c(1,2,3)
-  pairs_idx <- combn(n, 2)
-  non_alt = c()
-  for (j in seq_len(ncol(pairs_idx))) {
-    c1 <- pairs_idx[1, j]
-    c2 <- pairs_idx[2, j]
-    ind_pair <- c(which(hcl_at_K == c1), which(hcl_at_K == c2))
-    non_alternative <- (length(unique(clusters_true[ind_pair])) == 1)
-    non_alt = c(non_alt,non_alternative)
-}
-  if (sum(non_alt) == 0){
-    pvals = c()
-    recovered <- 1
-    for (j in seq_len(ncol(pairs_idx))) {
-     c1 <- pairs_idx[1, j]
-     c2 <- pairs_idx[2, j]
-     pval <- fun_proposed_approx(X, K, c1, c2, ndraws=8000, alpha=0.05, method= linkage)[1]
-     pvals <- c(pvals,pval)
+  #k1 <- unname(hcl_at_K[1])
+  #k2 <- unname(hcl_at_K[n_each + 1])
+  ari <- mclust::adjustedRandIndex(true_labels, hcl_at_K)
+  ari_selected <- ari >= ari_threshold
+  crosstab <- table(true_labels, hcl_at_K)
+
+  if (K == 3) {
+    target_labels <- sort(unique(true_labels))[1:2]
+    estimated_labels <- sort(unique(hcl_at_K))
+    best_overlap <- -1
+
+    for (candidate1 in estimated_labels) {
+      overlap1 <- sum(
+        true_labels[hcl_at_K == candidate1] == target_labels[1]
+      )
+
+      for (candidate2 in estimated_labels) {
+        if (candidate1 == candidate2) next
+
+        overlap2 <- sum(
+          true_labels[hcl_at_K == candidate2] == target_labels[2]
+        )
+        total_overlap <- overlap1 + overlap2
+
+        if (total_overlap > best_overlap) {
+          best_overlap <- total_overlap
+          k1 <- candidate1
+          k2 <- candidate2
+        }
+      }
     }
   }
-  if (recovered == 1) {
-    return(c(mean(pvals < alpha), recovered))
-  } else {
-    return(c(NA, recovered))
+
+   recovered <- (
+  all(dim(crosstab) == c(K, K)) &&
+    sum(crosstab != 0) == K
+)
+
+  n1 <- sum(hcl_at_K == k1)
+  n2 <- sum(hcl_at_K == k2)
+  size10 <- as.integer(min(n1, n2) >= 10)
+
+  sigma_hat <- fun_ss_hat_all(X)
+  c1_idx <- which(hcl_at_K == k1)
+  c2_idx <- which(hcl_at_K == k2)
+
+  effect <- compute_effect_size(true_means, c1_idx, c2_idx, sigma, linkage = linkage)
+
+  if (!ari_selected) {
+    return(c(NA_real_,effect,size10,recovered,ari, ari_selected,NA_real_
+    ))
   }
 
+  pvalue_start <- proc.time()[["elapsed"]]
+  if (K==2 && linkage %in% c("average", "single")){ pval <- fun_proposed_exact(X, linkage)}
+  else {pval <- fun_proposed_approx(X, K, k1, k2, ndraws=8000, alpha=0.05, method= linkage)[1]}
+  pvalue_time <- proc.time()[["elapsed"]] - pvalue_start
+  return(c(pval,effect,size10, recovered,ari, ari_selected,pvalue_time))
 }
+
 
 ##------------------------------------------------------------------------------
 ## Functions for computing empirical power
@@ -867,3 +1147,30 @@ fun_power = function(vec_p, thresh) {
 }
 
 ##------------------------------------------------------------------------------
+
+
+# Small single-p-value runtime benchmark. Existing functions are unchanged.
+# Timers run inside R; source(), data conversion, and RNG setup are excluded.
+# Both timings include clustering and computation of one p-value at K clusters.
+benchmark_single_pval_runtime <- function(X, K = 2L, linkage = "single",
+                                          seed = 1L, reverse = FALSE) {
+  X <- as.matrix(X)
+  storage.mode(X) <- "double"
+  methods <- if (reverse) c("barber", "gao") else c("gao", "barber")
+  output <- list()
+  for (method in methods) {
+    set.seed(seed)
+    gc(verbose = FALSE)
+    start <- proc.time()[["elapsed"]]
+    # Use the same known-sigma Gao implementation as get_pval / power studies.
+    # get_gao_pval instead estimates sigma for complete linkage only.
+    pval <- if (method == "gao") {
+      get_pval(X, K, 1L, 2L, linkage)
+    } else {
+      get_barber_pval(X, K, linkage)
+    }
+    elapsed <- proc.time()[["elapsed"]] - start
+    output[[method]] <- c(pvalue = as.numeric(pval), seconds = elapsed)
+  }
+  return(output)
+}

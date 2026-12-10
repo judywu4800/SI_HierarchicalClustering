@@ -15,7 +15,7 @@ import os
 
 if __name__ == '__main__':
     master_rng = np.random.default_rng(0)
-    n_each = 10
+    n_each = 20
     delta = 6
     sigma = 1
     base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))

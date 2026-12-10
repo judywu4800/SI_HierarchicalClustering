@@ -149,7 +149,7 @@ class AgglomerativeClustering:
         else:
             self.rng = np.random.default_rng(random_state)
 
-    def fit(self, dendrogram = False):
+    def fit(self, dendrogram = True):
         self.n_samples = self.X.shape[0]
         self.cluster_nodes = [ClusterNode(points=[i]) for i in
                               range(self.n_samples)]  #initial step: each point as a cluster
@@ -183,6 +183,8 @@ class AgglomerativeClustering:
             current_clusters = self.cluster_nodes.copy()
             self.step += 1
             i, j = self._find_winning_clusters(self.distance_matrix)
+
+            self.existing_clusters_log[(self.cluster_nodes[i], self.cluster_nodes[j])] = current_clusters.copy()
             self._merge_clusters(i, j, self.distance_matrix)
         self.root = self.cluster_nodes[0]
         self.final_step = self.step
@@ -583,10 +585,11 @@ class AgglomerativeClustering:
         def find_current_step(a, b):
             for idx, key in enumerate(self.existing_clusters_log.keys()):
                 if key == (a, b) or key == (b, a):
-                    return idx + 1
+                    return idx
             return -1
 
         t = find_current_step(p1, p2)
+        print(t)
         if t <= 0:
             return 0.0
 
@@ -610,6 +613,7 @@ class AgglomerativeClustering:
         logp = 0.0
 
         for s in range(t):
+            print(all_winning_pairs[s])
             key_to_idx = _index_by_key(clusters)
             k1, k2 = win_keys[s]
             i = key_to_idx[k1]
@@ -746,6 +750,89 @@ class AgglomerativeClustering:
         p_value = extra / (extra + num)
 
         return (p_value, observed_target)
+        '''
+
+        def log_integrand(r):
+            r = float(r)
+
+            if r <= 0:
+                return -np.inf
+
+            lp = f.logpdf(
+                x=r,
+                dfn=dfn,
+                dfd=dfd
+            )
+
+            if self.tau != 0:
+                lp += self._sel_correction_F_r_fast(
+                    node,
+                    r,
+                    P2,
+                    R0,
+                    R1,
+                    S
+                )
+
+            return lp
+
+
+        left_grid = np.linspace(
+            1e-8,
+            max(1.0, observed_target),
+            50
+        )
+
+        right_start = max(1.0, observed_target)
+
+        right_grid = np.geomspace(
+            right_start,
+            max(10.0, observed_target * 100),
+            50
+        )
+
+        xs = np.unique(
+            np.concatenate([left_grid, right_grid])
+        )
+
+        log_vals = np.array([
+            log_integrand(r)
+            for r in xs
+        ])
+
+        finite_mask = np.isfinite(log_vals)
+
+        if not np.any(finite_mask):
+            return np.nan, observed_target
+
+        log_max = np.max(log_vals[finite_mask])
+
+        def integrand_stable(r):
+            lp = log_integrand(r)
+
+            if not np.isfinite(lp):
+                return 0.0
+
+            return float(np.exp(lp - log_max))
+
+        upper = max(
+            f.ppf(0.99999, dfn, dfd),
+            observed_target * 2
+        )
+
+        grid = np.geomspace(1e-8, upper, 300)
+        log_vals = np.array([log_integrand(x) for x in grid])
+        log_vals -= np.max(log_vals)
+
+        vals = np.exp(log_vals)
+
+        num = np.trapz(vals[grid <= observed_target], grid[grid <= observed_target])
+        den = np.trapz(vals, grid)
+
+        p_value = 1 - num / den
+
+        return p_value, observed_target
+        '''
 
         '''
         
@@ -1032,6 +1119,7 @@ class AgglomerativeClustering:
 
         return (p_value, observed_target, sel_probs)
 
+    # interpolation with grid width adjustment
     def merge_inference_F_grid(self, node, ngrid=10000, ncoarse=20, grid_width=15):
         def get_fine_grid(cdf, grid, qlow=0.005, qhigh=0.995, buffer=3):
             low = np.interp(qlow, cdf, grid)
@@ -1470,12 +1558,14 @@ class AgglomerativeClustering:
         p_node_1 = c1
         p_node_2 = c2
 
-        winning_pair = list(self.existing_clusters_log.keys())[-1]
+        winning_pair = list(self.existing_clusters_log.keys())[self.n-self.n_clusters]
+        #print(winning_pair)
         m = len(p_node_1.points) + len(p_node_2.points)
         nu = self.compute_nu_pair(c1,c2)
         nu_norm = np.linalg.norm(nu)
         # print("m: ",m)
         t = find_current_step(winning_pair[0], winning_pair[1])
+        #print(t)
         if t <= 0:
             return 0.0
         # print("current step: {}".format(current_step))
@@ -1501,6 +1591,7 @@ class AgglomerativeClustering:
         logp = 0.0
 
         for s in range(t):
+            print(all_winning_pairs[s])
             key_to_idx = _index_by_key(clusters)
             k1, k2 = win_keys[s]
             i = key_to_idx[k1]
@@ -1738,7 +1829,7 @@ class AgglomerativeClustering:
                     eval_grid = stat_grid
 
                 if ncoarse is None:
-                    sel_probs = self._sel_correction_F_random_pair(c1, c2, stat_grid, P2, R0, R1, S)
+                    sel_probs = self._sel_correction_F_random_pair_fast(c1, c2, stat_grid, P2, R0, R1, S)
                     p = self.p
                     log_prior = np.zeros(ngrid)
                     for g in range(ngrid):
@@ -1754,7 +1845,7 @@ class AgglomerativeClustering:
                             num += posterior[g]
                     p_value = num / sum
                 else:
-                    sel_probs_coarse = self._sel_correction_F_random_pair(c1, c2, eval_grid, P2, R0, R1, S)
+                    sel_probs_coarse = self._sel_correction_F_random_pair_fast(c1, c2, eval_grid, P2, R0, R1, S)
                     step = sel_probs_coarse.shape[1]
 
                     grid = np.linspace(0.00001, grid_width, num=ngrid)
@@ -1906,7 +1997,7 @@ class AgglomerativeClustering:
                     eval_grid = stat_grid
 
                 if ncoarse is None:
-                    sel_probs = self._sel_correction_F_random_pair(c1, c2, stat_grid, P2, R0, R1, S)
+                    sel_probs = self._sel_correction_F_random_pair_fast(c1, c2, stat_grid, P2, R0, R1, S)
                     p = self.p
                     log_prior = np.zeros(ngrid)
                     for g in range(ngrid):
@@ -1924,7 +2015,7 @@ class AgglomerativeClustering:
                 else:
                     grid = np.linspace(0.00001, grid_width, num=ngrid)
                     dfn, dfd = self.p, (m - 2) * self.p
-                    sel_probs_coarse = self._sel_correction_F_random_pair(c1, c2, eval_grid, P2, R0, R1, S)
+                    sel_probs_coarse = self._sel_correction_F_random_pair_fast(c1, c2, eval_grid, P2, R0, R1, S)
                     step = sel_probs_coarse.shape[1]
 
                     # intropolation to get correction on fine grid
@@ -1943,7 +2034,7 @@ class AgglomerativeClustering:
                     new_coarse_grid = np.linspace(low, high, ncoarse)
                     fine_grid = np.linspace(low, high, ngrid * 2)
 
-                    sel_probs_coarse = self._sel_correction_F_random_pair(c1, c2, new_coarse_grid, P2, R0, R1, S)
+                    sel_probs_coarse = self._sel_correction_F_random_pair_fast(c1, c2, new_coarse_grid, P2, R0, R1, S)
                     interpolation = np.array([
                         interp1d(new_coarse_grid, sel_probs_coarse[:, s],
                                  kind='quadratic',

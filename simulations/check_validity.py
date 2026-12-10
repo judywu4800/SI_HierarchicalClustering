@@ -19,7 +19,7 @@ if __name__ == "__main__":
     parser.add_argument("--num_trials", type=int, required=True)
     args = parser.parse_args()
 
-    n = 30
+    n = 60
     p = 10
     sigma = 1.0
     K = args.K

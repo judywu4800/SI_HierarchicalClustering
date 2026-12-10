@@ -51,7 +51,7 @@ make validity_sim
 make power_sim
 make fig5_sim
 make fig6_sim
-make fig10_sim
+make fig11_sim
 make fig11_sim
 ```
 Simulation outputs are saved under:

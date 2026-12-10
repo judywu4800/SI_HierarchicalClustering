@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=typeI_random
 #SBATCH --output=../logs/typeI_r_output_%a.log
-#SBATCH --time=06:00:00
+#SBATCH --time=08:00:00
 #SBATCH --mem=32G
 #SBATCH --cpus-per-task=32
 #SBATCH --array=0-1

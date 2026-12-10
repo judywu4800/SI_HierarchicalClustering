@@ -3,7 +3,7 @@
 #SBATCH --output=../logs/validity_K%a.out
 #SBATCH --error=../logs/validity_K%a.err
 #SBATCH --array=0-1
-#SBATCH --time=02:00:00
+#SBATCH --time=03:00:00
 #SBATCH --mem=32G
 #SBATCH --cpus-per-task=32
 

@@ -146,7 +146,7 @@ class AgglomerativeClustering:
         else:
             self.rng = np.random.default_rng(random_state)
 
-    def fit(self, dendrogram = False):
+    def fit(self, dendrogram = True):
         self.n_samples = self.X.shape[0]
         self.cluster_nodes = [ClusterNode(points=[i]) for i in
                               range(self.n_samples)]  #initial step: each point as a cluster
@@ -180,6 +180,7 @@ class AgglomerativeClustering:
             current_clusters = self.cluster_nodes.copy()
             self.step += 1
             i, j = self._find_winning_clusters(self.distance_matrix)
+            self.existing_clusters_log[(self.cluster_nodes[i], self.cluster_nodes[j])] = current_clusters.copy()
             self._merge_clusters(i, j, self.distance_matrix)
         self.root = self.cluster_nodes[0]
         self.final_step = self.step
@@ -628,7 +629,7 @@ class AgglomerativeClustering:
         def find_current_step(a, b):
             for idx, key in enumerate(self.existing_clusters_log.keys()):
                 if key == (a, b) or key == (b, a):
-                    return idx + 1
+                    return idx
             return -1
 
         t = find_current_step(p1, p2)
@@ -1058,7 +1059,7 @@ class AgglomerativeClustering:
         p_node_1 = c1
         p_node_2 = c2
 
-        winning_pair = list(self.existing_clusters_log.keys())[-1]
+        winning_pair = list(self.existing_clusters_log.keys())[self.n-self.n_clusters]
         m = len(p_node_1.points) + len(p_node_2.points)
         nu = self.compute_nu_pair(c1, c2)
         nu_norm = np.linalg.norm(nu)

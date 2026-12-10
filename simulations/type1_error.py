@@ -20,7 +20,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     random.seed(0)
     np.random.seed(0)
-    n = 30
+    n = 60
     p = 10
     sigma = 1
     tau_list = [0,0.025,0.05,0.1,0.25, 0.5, 1, 5]

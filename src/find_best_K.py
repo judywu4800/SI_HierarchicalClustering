@@ -72,7 +72,7 @@ def find_best_K_F(X, tau, alpha_list, n_threshold=10, hard_threshold = 5, linkag
         node = node1.parent
         n1 = len(node1.points)
         n2 = len(node2.points)
-        if min(n2, n2) <= hard_threshold:
+        if min(n1, n2) <= hard_threshold:
             pval = 1  # do not conduct test
             alpha = 0
         else:
