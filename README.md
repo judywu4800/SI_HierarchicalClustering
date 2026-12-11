@@ -51,8 +51,10 @@ make validity_sim
 make power_sim
 make fig5_sim
 make fig6_sim
+make penguin_choose_tau
+make fig7_sim
 make fig11_sim
-make fig11_sim
+make fig12_sim
 ```
 Simulation outputs are saved under:
 ```text
@@ -72,6 +74,7 @@ make figure8
 make figure9
 make figure10
 make figure11
+make figure12
 ```
 Outputs are saved under:
 ```text

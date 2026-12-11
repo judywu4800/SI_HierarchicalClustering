@@ -10,12 +10,15 @@ dependencies:
   - seaborn
   - scikit-learn
   - joblib
+  - ipykernel
   - pip
   - r-base=4.3
   - rpy2
   - r-remotes
   - r-mass
   - r-fastcluster
+  - r-mclust
+  - r-intervals
   - r-truncnorm
   - r-ggplot2
   - r-scales
